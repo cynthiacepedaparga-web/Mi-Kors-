@@ -1,5 +1,5 @@
 /* Korsé · service worker. Guarda la app para usarla sin conexión. */
-const VERSION = 'mikorse-v2';
+const VERSION = 'mikorse-v3';
 const SHELL = ['./', 'index.html', 'receipt.js', 'cards.js', 'statement.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png',
   'fonts/DMSans.woff', 'fonts/Cardo-Italic.woff', 'fonts/Cardo-Bold.woff'];
 

@@ -307,6 +307,15 @@ footer{max-width:1080px;margin:0 auto;padding:6px 16px 20px;font-size:12px;color
 .imp-sum{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
 .hint.ok{background:var(--mint-soft);color:var(--mint)}
 
+
+.imp-row.review{background:#FFFDF6;border-left:4px solid var(--amber);padding-left:10px;border-radius:8px}
+.imp-edit{display:grid;grid-template-columns:1.1fr 1fr 0.8fr;gap:6px;margin:8px 0 0 30px}
+.imp-edit label{font-size:11px;margin-bottom:2px}
+.imp-edit input{padding:6px 8px;font-size:13px}
+.imp-raw{font-size:11.5px;color:var(--muted);margin:6px 0 0 30px;font-family:monospace;background:var(--bg);padding:4px 8px;border-radius:6px;overflow-x:auto}
+.hint.bad{background:var(--red-soft);color:var(--red)}
+.imp-ack{display:flex;align-items:flex-start;gap:8px;margin:8px 0 10px;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer}
+.imp-ack input{margin-top:2px;flex-shrink:0}
 </style>
 </head>
 <body>
@@ -1245,9 +1254,9 @@ function matchCard(stmt){
   return data.cards.find(c => stmt.last4 && c.last4 === stmt.last4) || data.cards.find(c => n(c.name) === n(stmt.cardName) || n(c.name) === n(stmt.cardName + stmt.last4)) || null;
 }
 function openImportStart(){
-  openSheet(`<h2>Importar resumen de tarjeta</h2><p class="note" style="margin:0">Elegí el PDF que te manda el banco. Korsé lee los consumos en tu dispositivo (el archivo no sale de acá) y vos revisás todo antes de guardar.</p>
-    <button type="button" class="opt main" data-act="pickPdf"><span class="oi"><svg class="ico"><use href="#i-list"/></svg></span><span><b>Elegir el PDF</b><small>Resúmenes Visa de Banco Provincia y Banco Ciudad</small></span></button>
-    <p class="note">Si el PDF tiene contraseña, te la pido. Los PDF que son fotos o escaneos no se pueden leer.</p>
+  openSheet(`<h2>Importar resumen de tarjeta</h2><p class="note" style="margin:0">Elegí el PDF que te manda el banco. Korsé lee los consumos en tu dispositivo (el archivo no sale de acá), verifica los totales y te marca cualquier dato dudoso para que lo revises antes de guardar.</p>
+    <button type="button" class="opt main" data-act="pickPdf"><span class="oi"><svg class="ico"><use href="#i-list"/></svg></span><span><b>Elegir el PDF</b><small>Visa y Mastercard · Ciudad, Provincia, BBVA, Galicia, Santander, Nación y más</small></span></button>
+    <p class="note">Si el PDF tiene contraseña, te la pido. Si un dato no es claro, Korsé nunca lo inventa: te lo marca para que lo confirmes.</p>
     <div class="row" style="margin-top:12px"><button class="btn line" data-act="sheetClose">Cancelar</button></div>`);
 }
 function pickPdf(){
@@ -1284,39 +1293,114 @@ async function handlePdf(file){
   } catch (err) {
     if (token !== scanToken) return;
     const m = String(err && err.message || ''), n = String(err && err.name || '');
-    const text = m === 'sin-texto' ? 'Este PDF no tiene texto que se pueda leer (parece una foto o un escaneo). Descargá el resumen original desde el home banking.'
-      : m === 'vacio' ? 'No encontré consumos en este PDF. Por ahora Korsé entiende los resúmenes Visa de Banco Provincia y Banco Ciudad. Si es de otro banco, mandámelo para sumarlo.'
-      : m === 'fechas' ? 'No pude leer las fechas de cierre y vencimiento de este resumen.'
+    const text = m === 'sin-texto' ? 'Este PDF no tiene capa de texto (parece una foto o un escaneo). Descargá el resumen digital desde el home banking.'
+      : m === 'vacio' ? 'No encontré consumos reconocibles en este PDF. Verificá que sea un resumen de tarjeta con texto seleccionable.'
+      : m === 'fechas' ? 'No pude leer con certeza las fechas de cierre y vencimiento de este resumen.'
       : n === 'PasswordException' ? 'No pude abrir el PDF: está protegido con contraseña.' : 'No pude leer este PDF. Probá con otro archivo.';
     openSheet(`<h2>No pude leerlo</h2><div class="hint">${esc(text)}</div><div class="row" style="margin-top:14px"><button class="btn pink" data-act="pickPdf">Elegir otro PDF</button><button class="btn line" data-act="sheetClose">Cerrar</button></div>`);
   }
 }
+function recalcStmtMetrics(){
+  if (!stmtState) return;
+  const { stmt, rows } = stmtState;
+  const activeLines = rows.filter(r => r.selected).map(r => stmt.lines[r.i]);
+  const allSum = Math.round(stmt.lines.reduce((a, l) => a + (Number(l.amount) || 0), 0) * 100) / 100;
+  const selSum = Math.round(activeLines.reduce((a, l) => a + (Number(l.amount) || 0), 0) * 100) / 100;
+  stmt.sum = allSum;
+  stmtState.selSum = selSum;
+  stmtState.diff = stmt.balance === null ? null : Math.round((stmt.balance - selSum) * 100) / 100;
+  stmtState.verified = stmt.balance !== null && Math.abs(stmtState.diff) < 0.5;
+  stmtState.unresolvedCount = rows.filter(r => r.selected && stmt.lines[r.i].needsReview && !r.reviewed).length;
+}
 function openStatementReview(stmt){
   const defScope = data.lastScope || 'family';
-  const rows = stmt.lines.map((l, i) => { const scope = scopeFor(l, defScope), dup = findDup(stmt, l); return { i, selected: !dup, scope, categoryId: categoryFor(l, scope), dup }; });
-  stmtState = { stmt, rows, card: matchCard(stmt) };
+  const rows = stmt.lines.map((l, i) => {
+    const scope = scopeFor(l, defScope), dup = findDup(stmt, l);
+    return { i, selected: !dup, scope, categoryId: categoryFor(l, scope), dup, reviewed: !l.needsReview, editing: Boolean(l.needsReview) };
+  });
+  stmtState = { stmt, rows, card: matchCard(stmt), allowUnverified: false, verified: false, diff: null, selSum: 0, unresolvedCount: 0 };
+  recalcStmtMetrics();
   openSheet(`<h2>Revisá tu resumen</h2><div id="impHead"></div><div id="impList"></div><div class="imp-foot" id="impFoot"></div>`);
   drawReviewHead(); drawReviewList(); drawReviewFoot();
   const root = $('sheetRoot'), S = () => stmtState;
   root.onclick = (e) => {
     const b = e.target.closest('button'); if (!b || !S()) return;
-    if (b.dataset.sc){ const r = S().rows[Number(b.closest('.imp-row').dataset.i)]; r.scope = b.dataset.sc; r.categoryId = categoryFor(S().stmt.lines[r.i], r.scope); drawReviewList(); }
-    else if (b.dataset.all){ S().rows.forEach(r => { r.scope = b.dataset.all; r.categoryId = categoryFor(S().stmt.lines[r.i], r.scope); }); drawReviewList(); }
-    else if (b.dataset.pick){ S().rows.forEach(r => { r.selected = b.dataset.pick === 'all'; }); drawReviewList(); drawReviewFoot(); }
+    const rowEl = b.closest('.imp-row');
+    if (b.dataset.sc && rowEl){
+      const r = S().rows[Number(rowEl.dataset.i)];
+      r.scope = b.dataset.sc;
+      r.categoryId = categoryFor(S().stmt.lines[r.i], r.scope);
+      drawReviewList();
+    } else if (b.dataset.toggleEdit && rowEl){
+      const r = S().rows[Number(rowEl.dataset.i)];
+      r.editing = !r.editing;
+      drawReviewList();
+    } else if (b.dataset.confirmRow && rowEl){
+      const r = S().rows[Number(rowEl.dataset.i)];
+      r.reviewed = true;
+      r.editing = false;
+      recalcStmtMetrics();
+      drawReviewHead(); drawReviewList(); drawReviewFoot();
+    } else if (b.dataset.all){
+      S().rows.forEach(r => { r.scope = b.dataset.all; r.categoryId = categoryFor(S().stmt.lines[r.i], r.scope); });
+      drawReviewList();
+    } else if (b.dataset.pick){
+      S().rows.forEach(r => { r.selected = b.dataset.pick === 'all'; });
+      recalcStmtMetrics();
+      drawReviewHead(); drawReviewList(); drawReviewFoot();
+    }
   };
   root.onchange = (e) => {
-    const t = e.target; if (!S()) return; const row = t.closest('.imp-row'); if (!row) return; const r = S().rows[Number(row.dataset.i)];
-    if (t.matches('[data-sel]')){ r.selected = t.checked; row.classList.toggle('off', !r.selected); drawReviewFoot(); }
-    else if (t.matches('[data-cat]')) r.categoryId = t.value;
+    const t = e.target; if (!S()) return;
+    if (t.matches('[data-ack-unverified]')){
+      S().allowUnverified = t.checked;
+      drawReviewFoot();
+      return;
+    }
+    const row = t.closest('.imp-row'); if (!row) return;
+    const r = S().rows[Number(row.dataset.i)], l = S().stmt.lines[r.i];
+    if (t.matches('[data-sel]')){
+      r.selected = t.checked;
+      row.classList.toggle('off', !r.selected);
+      recalcStmtMetrics();
+      drawReviewHead(); drawReviewFoot();
+    } else if (t.matches('[data-cat]')){
+      r.categoryId = t.value;
+    } else if (t.matches('[data-ed-date]')){
+      if (t.value){ l.date = t.value; r.reviewed = true; }
+      recalcStmtMetrics(); drawReviewHead(); drawReviewFoot();
+    } else if (t.matches('[data-ed-amt]')){
+      const v = Number(t.value);
+      if (Number.isFinite(v) && v !== 0){ l.amount = Math.round(v * 100) / 100; r.reviewed = true; }
+      recalcStmtMetrics(); drawReviewHead(); drawReviewList(); drawReviewFoot();
+    } else if (t.matches('[data-ed-cuota]')){
+      const m = /^(\d{1,2})\s*\/\s*(\d{1,2})$/.exec(t.value.trim());
+      if (!t.value.trim()) l.cuota = null;
+      else if (m && Number(m[1]) >= 1 && Number(m[1]) <= Number(m[2])) l.cuota = { k: Number(m[1]), n: Number(m[2]) };
+      r.reviewed = true;
+      recalcStmtMetrics(); drawReviewHead(); drawReviewList(); drawReviewFoot();
+    }
   };
 }
+const REASON_LABELS = { date: 'fecha dudosa', amount: 'importe dudoso', installment: 'cuota dudosa', desc: 'descripción incompleta' };
 function drawReviewHead(){
-  const { stmt: s, card } = stmtState, ok = s.diff !== null && Math.abs(s.diff) < 0.5;
+  const { stmt: s, card, verified, diff, selSum, unresolvedCount } = stmtState;
+  let validationBanner = '';
+  if (s.balance === null){
+    validationBanner = `<div class="hint bad">⚠️ <b>No se pudo verificar el saldo total del resumen.</b> Korsé no encontró el importe total declarado en el PDF, por lo que no puede dar por válida la suma automáticamente.</div>`;
+  } else if (verified){
+    validationBanner = `<div class="hint ok">✓ <b>Suma verificada:</b> los movimientos seleccionados (${money2(selSum)}) coinciden exactamente con el saldo del resumen (${money2(s.balance)}).</div>`;
+  } else {
+    validationBanner = `<div class="hint bad">⚠️ <b>Advertencia: la suma no coincide con el resumen.</b> Seleccionados: <b>${money2(selSum)}</b> · Saldo del resumen: <b>${money2(s.balance)}</b> · Diferencia: <b>${money2(diff)}</b>. Revisá consumos faltantes, cuotas, pagos o consumos en dólares antes de continuar.</div>`;
+  }
+  const reviewBanner = unresolvedCount > 0
+    ? `<div class="hint">🔎 Hay <b>${unresolvedCount}</b> consumo(s) marcado(s) con datos dudosos (fecha, importe o cuota). Revisalos y confirmalos antes de guardar.</div>`
+    : '';
   $('impHead').innerHTML = `<div class="imp-card"><b>${esc(card ? card.name : s.cardName + (s.last4 ? ' ·' + s.last4 : ''))}</b>
-    <div class="muted" style="font-size:13px">Cierre ${fmtDM(s.closeDate)} · Vence el ${fmtDM(s.dueDate)}${card ? '' : ' · Se agrega a tus tarjetas'}</div></div>
-    ${s.diff === null ? '' : ok ? `<div class="hint ok">✓ La suma coincide con el saldo del resumen (${money2(s.balance)}).</div>`
-      : `<div class="hint">La suma (${money2(s.sum)}) no coincide con el saldo del resumen (${money2(s.balance)}): diferencia de ${money2(s.diff)}. Puede incluir saldo anterior, intereses o consumos en dólares.</div>`}
-    ${s.usdLines.length ? `<div class="hint">Hay ${s.usdLines.length} consumo(s) en dólares que no se importan.</div>` : ''}
+    <div class="muted" style="font-size:13px">Cierre ${fmtDM(s.closeDate)} · Vence el ${fmtDM(s.dueDate)}${s.bank ? ' · ' + esc(s.bank) : ''}${card ? '' : ' · Se agrega a tus tarjetas'}</div></div>
+    ${validationBanner}
+    ${reviewBanner}
+    ${s.usdLines.length ? `<div class="hint">Hay ${s.usdLines.length} consumo(s) en dólares (USD) detectados aparte que no se suman a pesos.</div>` : ''}
     <div class="imp-bulk"><span class="muted" style="font-size:13px">Asignar todo a:</span><div class="seg2 mini"><button type="button" class="fam" data-all="family">Familiar</button><button type="button" class="per" data-all="personal">Personal</button></div>
       <button type="button" class="btn line sm" data-pick="all">Todos</button><button type="button" class="btn line sm" data-pick="none">Ninguno</button></div>`;
 }
@@ -1325,20 +1409,40 @@ function drawReviewList(){
   $('impList').innerHTML = rows.map(r => {
     const l = stmt.lines[r.i], opts = visibleCats(r.scope).map(c => `<option value="${esc(c.id)}"${c.id === r.categoryId ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
     const extra = [fmtDM(l.date), l.cuota ? 'cuota ' + l.cuota.k + '/' + l.cuota.n : '', l.bonif ? 'con bonificación de ' + money2(l.bonif) : '', l.kind === 'fee' ? 'cargo del resumen' : ''].filter(Boolean).join(' · ');
-    return `<div class="imp-row${r.selected ? '' : ' off'}" data-i="${r.i}"><label class="imp-head"><input type="checkbox" data-sel${r.selected ? ' checked' : ''}>
+    const pendingReview = l.needsReview && !r.reviewed;
+    const reasonsTxt = (l.reviewReasons || []).map(k => REASON_LABELS[k] || k).join(', ');
+    const cuotaVal = l.cuota ? `${l.cuota.k}/${l.cuota.n}` : '';
+    return `<div class="imp-row${r.selected ? '' : ' off'}${pendingReview ? ' review' : ''}" data-i="${r.i}"><label class="imp-head"><input type="checkbox" data-sel${r.selected ? ' checked' : ''}>
       <span class="imp-main"><b>${esc(l.name)}</b><span class="muted">${esc(extra)}</span></span><b class="num">${money2(l.amount)}</b></label>
+      ${pendingReview ? `<div class="imp-dup"><span class="pill bad">Revisar: ${esc(reasonsTxt)}</span></div>` : (l.needsReview ? `<div class="imp-dup"><span class="pill">✓ Revisado</span></div>` : '')}
       ${r.dup ? `<div class="imp-dup"><span class="pill warn">${esc(r.dup)}</span></div>` : ''}
-      <div class="imp-ctl"><div class="seg2 mini"><button type="button" class="fam" data-sc="family" aria-pressed="${r.scope === 'family'}">Familiar</button><button type="button" class="per" data-sc="personal" aria-pressed="${r.scope === 'personal'}">Personal</button></div><select data-cat aria-label="Categoría">${opts}</select></div></div>`;
+      ${r.editing ? `<div class="imp-edit">
+        <div><label>Fecha</label><input type="date" data-ed-date value="${esc(l.date)}"></div>
+        <div><label>Importe (ARS)</label><input type="number" step="0.01" class="num" data-ed-amt value="${l.amount}"></div>
+        <div><label>Cuota (ej 2/6)</label><input type="text" placeholder="-" data-ed-cuota value="${esc(cuotaVal)}"></div>
+      </div><div class="imp-raw" title="Línea original del PDF">PDF: ${esc(l.raw || l.desc)}</div>` : ''}
+      <div class="imp-ctl"><div class="seg2 mini"><button type="button" class="fam" data-sc="family" aria-pressed="${r.scope === 'family'}">Familiar</button><button type="button" class="per" data-sc="personal" aria-pressed="${r.scope === 'personal'}">Personal</button></div>
+      <select data-cat aria-label="Categoría">${opts}</select>
+      <button type="button" class="btn line sm" data-toggle-edit="1">${r.editing ? 'Ocultar' : 'Editar'}</button>
+      ${pendingReview ? `<button type="button" class="btn soft sm" data-confirm-row="1">Confirmar dato</button>` : ''}</div></div>`;
   }).join('');
 }
 function drawReviewFoot(){
-  const { stmt, rows } = stmtState, sel = rows.filter(r => r.selected), total = sel.reduce((a, r) => a + stmt.lines[r.i].amount, 0);
-  $('impFoot').innerHTML = `<div class="imp-sum"><span class="muted">${sel.length} de ${rows.length} seleccionados</span><b class="num">${money2(total)}</b></div>
-    <div class="row"><button class="btn pink" data-act="importGo"${sel.length ? '' : ' disabled'}>Importar ${sel.length} consumo${sel.length === 1 ? '' : 's'}</button><button class="btn line" data-act="sheetClose">Cancelar</button></div>`;
+  const { stmt, rows, verified, selSum, unresolvedCount, allowUnverified } = stmtState;
+  const sel = rows.filter(r => r.selected);
+  const blockedByReview = unresolvedCount > 0;
+  const blockedBySum = !verified && !allowUnverified;
+  const canImport = sel.length > 0 && !blockedByReview && !blockedBySum;
+  $('impFoot').innerHTML = `<div class="imp-sum"><span class="muted">${sel.length} de ${rows.length} seleccionados</span><b class="num">${money2(selSum)}</b></div>
+    ${!verified ? `<label class="imp-ack"><input type="checkbox" data-ack-unverified${allowUnverified ? ' checked' : ''}><span>Entiendo que la suma no está verificada con el saldo del resumen y quiero guardar igual.</span></label>` : ''}
+    ${blockedByReview ? `<div class="note" style="color:var(--red);margin-bottom:8px">Confirmá o corregí los ${unresolvedCount} ítem(s) marcados antes de importar.</div>` : ''}
+    <div class="row"><button class="btn pink" data-act="importGo"${canImport ? '' : ' disabled'}>${verified ? 'Importar' : 'Importar con advertencia'} ${sel.length} consumo${sel.length === 1 ? '' : 's'}</button><button class="btn line" data-act="sheetClose">Cancelar</button></div>`;
 }
 function importGo(){
-  const st = stmtState; if (!st) return; const { stmt, rows } = st, sel = rows.filter(r => r.selected);
+  const st = stmtState; if (!st) return; const { stmt, rows, verified, unresolvedCount, allowUnverified } = st, sel = rows.filter(r => r.selected);
   if (!sel.length){ toast('Elegí al menos un consumo.'); return; }
+  if (unresolvedCount > 0){ toast('Revisá y confirmá los ítems dudosos antes de guardar.'); return; }
+  if (!verified && !allowUnverified){ toast('Verificá la diferencia de suma o marcá la confirmación.'); return; }
   let card = st.card;
   if (!card){ card = { id:'k_' + uid().slice(0,6), name: stmt.cardName + (stmt.last4 ? ' ·' + stmt.last4 : ''), closeDay: Number(stmt.closeDate.slice(8,10)), dueDay: Number(stmt.dueDate.slice(8,10)), last4: stmt.last4 || '' }; data.cards.push(card); }
   else if (stmt.last4 && !card.last4) card.last4 = stmt.last4;

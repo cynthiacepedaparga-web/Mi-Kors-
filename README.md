@@ -15,5 +15,5 @@ Es Korsé con tus categorías ya armadas. Va en un repositorio aparte, así no s
 ## Antes de empezar
 - Tus montos (presupuestos, meta, saldo, tarjetas) **no vienen cargados** a propósito: el repositorio es público y no conviene dejar ahí números tuyos. Los cargás desde la app y quedan solo en tu dispositivo.
 - Cargá tus tarjetas con cierre y vencimiento (Ajustes → Mis tarjetas) y tu presupuesto (pestaña Presupuesto → Editar presupuesto).
-- **Importar resumen de tarjeta (PDF):** Visa Provincia y Visa Ciudad. Ya reconoce comercios tuyos: Asociación y Colegio Médico van a Médica, Despegar y Uber a Vacaciones, PedidosYa a Delivery, Provincia Compras a Cuotas personales, etc. Podés cambiar cualquier asignación antes de importar y Korsé aprende de tus elecciones.
+- **Importar resumen de tarjeta (PDF):** Lector universal compatible con Visa y Mastercard de Banco Ciudad, Provincia, BBVA, Galicia, Santander, Nación y otros emisores, con validación automática de saldos y revisión de ítems dudosos antes de guardar. Ya reconoce comercios tuyos: Asociación y Colegio Médico van a Médica, Despegar y Uber a Vacaciones, PedidosYa a Delivery, Provincia Compras a Cuotas personales, etc. Podés cambiar cualquier asignación antes de importar y Korsé aprende de tus elecciones.
 - Subí también la carpeta `vendor` (es el lector de PDF).

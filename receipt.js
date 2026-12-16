@@ -293,5 +293,5 @@
     return { text, parsed };
   }
 
-  return { parseReceiptText, parseAmountToken, suggestCategoryId, recognize, loadTesseract, isoToday };
+  return { parseReceiptText, parseAmountToken, suggestCategoryId, detectKey, recognize, loadTesseract, isoToday };
 });

@@ -288,6 +288,25 @@ footer{max-width:1080px;margin:0 auto;padding:6px 16px 20px;font-size:12px;color
 .stmt-detail{font-size:13px;color:var(--muted);padding:3px 0}
 .cuota-info{background:var(--violet-soft);color:var(--violet-ink);border-radius:var(--r-sm);padding:10px 12px;font-size:13.5px;margin-top:8px}
 
+/* Importar resumen de tarjeta */
+.imp-card{background:var(--violet-soft);border-radius:14px;padding:12px 14px;margin-top:10px}
+.imp-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+.seg2.mini{display:inline-flex;gap:2px;flex:none;width:max-content;min-width:max-content;padding:3px;border-radius:12px}
+.seg2.mini button{flex:none;width:auto;padding:6px 12px;font-size:12.5px;white-space:nowrap}
+.imp-row{border-top:1px solid #EADFE6;padding:10px 0}
+.imp-row.off{opacity:.55}
+.imp-head{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;cursor:pointer;margin:0}
+.imp-head input{width:20px;height:20px;accent-color:var(--fuchsia)}
+.imp-main{display:flex;flex-direction:column;min-width:0}
+.imp-main b{overflow-wrap:anywhere}
+.imp-main .muted{font-size:12.5px}
+.imp-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 0 30px}
+.imp-ctl select{flex:1 1 140px;min-width:130px;padding:8px 10px;font-size:14px}
+.imp-dup{font-size:12px;margin:6px 0 0 30px}
+.imp-foot{position:sticky;bottom:-1px;background:#fff;padding:12px 0 4px;border-top:1px solid #EADFE6;margin-top:6px}
+.imp-sum{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.hint.ok{background:var(--mint-soft);color:var(--mint)}
+
 </style>
 </head>
 <body>
@@ -351,6 +370,7 @@ footer{max-width:1080px;margin:0 auto;padding:6px 16px 20px;font-size:12px;color
 <div id="toastRoot"></div>
 
 <script src="cards.js"></script>
+<script src="statement.js"></script>
 <script src="receipt.js"></script>
 <script>
 (function(){
@@ -551,6 +571,7 @@ const cuotasOf = (t) => Math.max(1, Math.round(Number(t.installments) || 1));
 const fmtDM = (iso) => { const [y,m,d] = String(iso).split('-'); return d + '/' + m; };
 // Un movimiento puede generar varias entradas (una por cuota). En "por vencimiento" cada cuota cuenta en el mes en que se paga.
 function entriesOf(t){
+  if (t.type === 'expense' && t.fixedDue) return [{ ...t, date: t.fixedDue, buyDate: t.date, cuota: t.cuota || null, dueDate: t.fixedDue, closeDate: t.fixedClose || t.fixedDue }];
   if (!isCardTx(t)) return [{ ...t, buyDate: t.date, cuota: null }];
   const card = cardById(t.cardId), n = cuotasOf(t), parts = KorseCards.installments(card, t.date, n), amts = KorseCards.split(t.amount, n);
   if (data.settings.cardMode === 'purchase') return [{ ...t, buyDate: t.date, cuota: n > 1 ? { k:0, n } : null, dueDate: parts[0].dueDate, closeDate: parts[0].closeDate }];
@@ -561,6 +582,12 @@ function periodTx(p){ return data.transactions.flatMap(entriesOf).filter(e => ty
 function cardStatements(){
   const map = {};
   data.transactions.filter(isCardTx).forEach(t => {
+    if (t.fixedDue){
+      const c0 = cardById(t.cardId), key0 = c0.id + '|' + t.fixedDue;
+      if (!map[key0]) map[key0] = { card: c0, dueDate: t.fixedDue, closeDate: t.fixedClose || t.fixedDue, total: 0, items: [] };
+      map[key0].total += Number(t.amount) || 0; map[key0].items.push({ tx: t, k: t.cuota ? t.cuota.k : 1, n: t.cuota ? t.cuota.n : 1, amount: Number(t.amount) || 0 });
+      return;
+    }
     const card = cardById(t.cardId), n = cuotasOf(t), parts = KorseCards.installments(card, t.date, n), amts = KorseCards.split(t.amount, n);
     parts.forEach((s,i) => {
       const key = card.id + '|' + s.dueDate;
@@ -732,7 +759,7 @@ function cardsCardHTML(){
   const next = cardStatements().filter(x => x.dueDate >= today).slice(0,3);
   const rows = next.length ? next.map(x => `<div class="stmt"><div><b>${esc(x.card.name)}</b><span>Vence el ${fmtDM(x.dueDate)} · cierra el ${fmtDM(x.closeDate)}</span></div><b class="num">${money(x.total)}</b></div>`).join('')
     : '<div class="muted">No hay resúmenes por pagar. Las compras con tarjeta que cargues van a aparecer acá.</div>';
-  return `<div class="card"><div class="sec-title"><h2>Próximos vencimientos</h2><button class="btn soft sm" data-act="cards">Ver tarjetas</button></div>${rows}</div>`;
+  return `<div class="card"><div class="sec-title"><h2>Próximos vencimientos</h2><span class="row" style="gap:6px"><button class="btn soft sm" data-act="importPdf">Importar PDF</button><button class="btn soft sm" data-act="cards">Tarjetas</button></span></div>${rows}</div>`;
 }
 function tweenKpis(){
   ['kIn','kEx','kSv'].forEach(id => {
@@ -882,7 +909,7 @@ function toast(msg, undo){
   activeToastTimer = setTimeout(() => { root.innerHTML = ''; toast.undo = null; }, undo ? 6500 : 2800);
 }
 function openSheet(html){
-  $('sheetRoot').onclick = null;
+  $('sheetRoot').onclick = null; $('sheetRoot').onchange = null;
   $('sheetRoot').innerHTML = `<div class="sheet" id="sheet"><div class="sheet-box" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div></div>`;
   const first = $('sheetRoot').querySelector('h2'); if (first){ first.setAttribute('tabindex','-1'); first.focus({preventScroll:true}); }
 }
@@ -922,7 +949,8 @@ function openNewTx(){
   openSheet(`<h2>Nuevo movimiento</h2><p class="note" style="margin:0">Escaneá un recibo y Korsé completa el monto, la fecha y la categoría por vos.</p>
     <button type="button" class="opt main" data-act="scanCam"><span class="oi"><svg class="ico"><use href="#i-camera"/></svg></span><span><b>Escanear recibo</b><small>Sacá una foto y se completa solo</small></span></button>
     <button type="button" class="opt" data-act="scanPick"><span class="oi"><svg class="ico"><use href="#i-image"/></svg></span><span><b>Elegir una foto</b><small>Usá una imagen de tu galería</small></span></button>
-    <button type="button" class="opt" data-act="manualTx"><span class="oi"><svg class="ico"><use href="#i-pen"/></svg></span><span><b>Cargar a mano</b><small>Sin foto, solo los datos</small></span></button>`);
+    <button type="button" class="opt" data-act="manualTx"><span class="oi"><svg class="ico"><use href="#i-pen"/></svg></span><span><b>Cargar a mano</b><small>Sin foto, solo los datos</small></span></button>
+    <button type="button" class="opt" data-act="importPdf"><span class="oi"><svg class="ico"><use href="#i-list"/></svg></span><span><b>Importar resumen de tarjeta</b><small>Subí el PDF y se cargan los consumos</small></span></button>`);
 }
 async function startScan(file){
   const token = ++scanToken; let img, thumb;
@@ -1136,6 +1164,7 @@ function openSettings(){
       <div class="full"><label for="sMode">Compras con tarjeta de crédito</label><select id="sMode"><option value="due" ${data.settings.cardMode === 'purchase' ? '' : 'selected'}>Contar cada cuota en el mes en que se paga</option><option value="purchase" ${data.settings.cardMode === 'purchase' ? 'selected' : ''}>Contar la compra entera el mes en que la hacés</option></select>
         <div class="note">La primera opción refleja cuánta plata sale cada mes; la segunda, cuánto gastaste cuando compraste.</div></div>
       <div class="full"><button type="button" class="btn line block" data-act="cards">Mis tarjetas: cierre y vencimiento</button></div>
+      <div class="full"><button type="button" class="btn line block" data-act="importPdf">Importar resumen de tarjeta (PDF)</button></div>
       <div class="full"><button class="btn block" data-act="saveSettings">Guardar</button></div></div>
     <h3 style="margin:20px 0 4px">Respaldo</h3><p class="note" style="margin:0">Tus datos y recibos viven solo en este dispositivo. Descargá un respaldo de vez en cuando.</p>
     <div class="row" style="margin-top:10px"><button class="btn" data-act="backupFull">Respaldo completo</button><button class="btn line" data-act="backupData">Solo datos</button><button class="btn line" data-act="exportCSV">CSV</button></div>
@@ -1172,7 +1201,7 @@ function openCards(editId){
       <div><label for="kClose">Día de cierre</label><input id="kClose" class="num" type="number" min="1" max="31" inputmode="numeric" placeholder="25" value="${ed ? ed.closeDay : ''}"></div>
       <div><label for="kDue">Día de vencimiento</label><input id="kDue" class="num" type="number" min="1" max="31" inputmode="numeric" placeholder="5" value="${ed ? ed.dueDay : ''}"></div>
       <div class="full"><button class="btn pink block" type="submit">${ed ? 'Guardar cambios' : 'Agregar tarjeta'}</button></div></form>
-    <div class="row" style="margin-top:14px"><button class="btn line" type="button" data-act="sheetClose">Listo</button></div>`);
+    <div class="row" style="margin-top:14px"><button class="btn soft" type="button" data-act="importPdf">Importar resumen (PDF)</button><button class="btn line" type="button" data-act="sheetClose">Listo</button></div>`);
   $('cardForm').onsubmit = (e) => {
     e.preventDefault(); const name = $('kName').value.trim(), c = Math.round(Number($('kClose').value)), d = Math.round(Number($('kDue').value));
     if (!name || !(c >= 1 && c <= 31) || !(d >= 1 && d <= 31)){ toast('Completá el nombre y los días de cierre y vencimiento (del 1 al 31).'); return; }
@@ -1188,13 +1217,145 @@ function deleteCard(id){
   persist(); renderAll(); openCards(); toast('Tarjeta borrada');
 }
 
+/* ---------- Importar resumen de tarjeta (PDF) ---------- */
+const STATEMENT_RULES = [["ASOCIAC", "personal", "p_medica"], ["COLEGIO DE MEDIC", "personal", "p_medica"], ["PROVINCIA COMPRAS", "personal", "p_cuotas"], ["YENNY", "personal", "p_otros"], ["DESPEGAR", "family", "f_vacaciones"], ["UBER", "family", "f_vacaciones"], ["PEDIDOSYA", "family", "f_delivery"], ["DB IVA", "personal", "p_otros"], ["COM.ADM", "personal", "p_otros"]];   // [texto del comercio, ámbito, id de categoría]
+let stmtState = null;
+const money2 = (n) => (n < 0 ? '-' : '') + '$ ' + Math.abs(Number(n) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const normKey = (s) => String(s || '').toLowerCase().replace(/[^a-záéíóúñ]/g, '').slice(0, 10);
+function catchAll(scope){ const v = visibleCats(scope).filter(c => c.type === 'Variable'); return (v.find(c => /otro|imprevist|hogar/i.test(c.name)) || v[0] || visibleCats(scope)[0] || {}).id || ''; }
+function feeCat(scope){ return (visibleCats(scope).find(c => /comisi|impuest|banc|cargo/i.test(c.name)) || {}).id || catchAll(scope); }
+function srcOf(stmt, l){ return ['pdf', stmt.last4 || '', stmt.closeDate || '', l.voucher || '', l.date, Math.round(l.amount * 100)].join('|'); }
+function ruleFor(l){ const up = l.desc.toUpperCase(); return STATEMENT_RULES.find(r => up.includes(r[0].toUpperCase())) || null; }
+function histFor(l){ const k = normKey(l.name); return k ? [...data.transactions].reverse().find(t => t.type === 'expense' && t.categoryId && normKey(t.concept) === k && catById(t.categoryId)) : null; }
+function scopeFor(l, defScope){ const r = ruleFor(l); if (r) return r[1]; const h = histFor(l); if (h && h.scope) return h.scope; return l.kind === 'fee' ? 'personal' : defScope; }
+function categoryFor(l, scope){
+  const r = ruleFor(l); if (r && r[1] === scope && catById(r[2])) return r[2];
+  const h = histFor(l); if (h && catById(h.categoryId) && catById(h.categoryId).scope === scope) return h.categoryId;
+  if (l.kind === 'fee') return feeCat(scope);
+  const key = KorseReceipt.detectKey(l.desc);
+  return (key && KorseReceipt.suggestCategoryId(key, scope, data.categories)) || catchAll(scope);
+}
+function findDup(stmt, l){
+  if (data.transactions.some(t => t.src === srcOf(stmt, l))) return 'Ya importado antes';
+  const same = periodTx((stmt.dueDate || '').slice(0,7)).find(e => e.type === 'expense' && Math.abs(e.amount - l.amount) < 1 && (e.buyDate === l.date || (normKey(l.name) && normKey(e.concept) === normKey(l.name))));
+  return same ? 'Parecido a: ' + (same.concept || 'un movimiento ya cargado') : '';
+}
+function matchCard(stmt){
+  const n = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return data.cards.find(c => stmt.last4 && c.last4 === stmt.last4) || data.cards.find(c => n(c.name) === n(stmt.cardName) || n(c.name) === n(stmt.cardName + stmt.last4)) || null;
+}
+function openImportStart(){
+  openSheet(`<h2>Importar resumen de tarjeta</h2><p class="note" style="margin:0">Elegí el PDF que te manda el banco. Korsé lee los consumos en tu dispositivo (el archivo no sale de acá) y vos revisás todo antes de guardar.</p>
+    <button type="button" class="opt main" data-act="pickPdf"><span class="oi"><svg class="ico"><use href="#i-list"/></svg></span><span><b>Elegir el PDF</b><small>Resúmenes Visa de Banco Provincia y Banco Ciudad</small></span></button>
+    <p class="note">Si el PDF tiene contraseña, te la pido. Los PDF que son fotos o escaneos no se pueden leer.</p>
+    <div class="row" style="margin-top:12px"><button class="btn line" data-act="sheetClose">Cancelar</button></div>`);
+}
+function pickPdf(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,.pdf'; inp.style.display = 'none'; document.body.appendChild(inp);
+  inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; inp.remove(); if (f) handlePdf(f); }, {once:true});
+  inp.addEventListener('cancel', () => inp.remove(), {once:true});
+  inp.click();
+}
+async function readPdfPages(file, progress){
+  progress(.05, 'Preparando el lector de PDF…');
+  const pdfjs = await import('./vendor/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', location.href).href;
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, useWorkerFetch: false });
+  task.onPassword = (cb, reason) => { const pw = prompt(reason === 2 ? 'Contraseña incorrecta. Probá de nuevo:' : 'Este PDF tiene contraseña. Escribila:'); if (pw) cb(pw); else task.destroy(); };
+  const doc = await task.promise, pages = [];
+  for (let i = 1; i <= doc.numPages; i++){
+    progress(.1 + .85 * (i - 1) / doc.numPages, 'Leyendo la página ' + i + ' de ' + doc.numPages + '…');
+    pages.push(KorseStatement.itemsFromPdfjs(await (await doc.getPage(i)).getTextContent()));
+  }
+  if (pages.reduce((a, p) => a + p.length, 0) < 30) throw new Error('sin-texto');
+  return pages;
+}
+async function handlePdf(file){
+  const token = ++scanToken;
+  openSheet(`<h2>Leyendo el resumen</h2><div class="scan" style="margin-top:12px"><div class="st"><div><span class="spin"></span><b id="scanMsg">Abriendo el PDF…</b></div><div class="prog"><i id="scanBar"></i></div>
+    <div class="note">Todo se lee en tu dispositivo.</div></div></div>`);
+  const progress = (p, m) => { if (token !== scanToken) return; const b = $('scanBar'), t = $('scanMsg'); if (b) b.style.width = Math.round(p * 100) + '%'; if (t) t.textContent = m; };
+  try {
+    const stmt = KorseStatement.parseStatement(await readPdfPages(file, progress));
+    if (token !== scanToken) return;
+    if (!stmt.lines.length) throw new Error('vacio');
+    if (!stmt.closeDate || !stmt.dueDate) throw new Error('fechas');
+    openStatementReview(stmt);
+  } catch (err) {
+    if (token !== scanToken) return;
+    const m = String(err && err.message || ''), n = String(err && err.name || '');
+    const text = m === 'sin-texto' ? 'Este PDF no tiene texto que se pueda leer (parece una foto o un escaneo). Descargá el resumen original desde el home banking.'
+      : m === 'vacio' ? 'No encontré consumos en este PDF. Por ahora Korsé entiende los resúmenes Visa de Banco Provincia y Banco Ciudad. Si es de otro banco, mandámelo para sumarlo.'
+      : m === 'fechas' ? 'No pude leer las fechas de cierre y vencimiento de este resumen.'
+      : n === 'PasswordException' ? 'No pude abrir el PDF: está protegido con contraseña.' : 'No pude leer este PDF. Probá con otro archivo.';
+    openSheet(`<h2>No pude leerlo</h2><div class="hint">${esc(text)}</div><div class="row" style="margin-top:14px"><button class="btn pink" data-act="pickPdf">Elegir otro PDF</button><button class="btn line" data-act="sheetClose">Cerrar</button></div>`);
+  }
+}
+function openStatementReview(stmt){
+  const defScope = data.lastScope || 'family';
+  const rows = stmt.lines.map((l, i) => { const scope = scopeFor(l, defScope), dup = findDup(stmt, l); return { i, selected: !dup, scope, categoryId: categoryFor(l, scope), dup }; });
+  stmtState = { stmt, rows, card: matchCard(stmt) };
+  openSheet(`<h2>Revisá tu resumen</h2><div id="impHead"></div><div id="impList"></div><div class="imp-foot" id="impFoot"></div>`);
+  drawReviewHead(); drawReviewList(); drawReviewFoot();
+  const root = $('sheetRoot'), S = () => stmtState;
+  root.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b || !S()) return;
+    if (b.dataset.sc){ const r = S().rows[Number(b.closest('.imp-row').dataset.i)]; r.scope = b.dataset.sc; r.categoryId = categoryFor(S().stmt.lines[r.i], r.scope); drawReviewList(); }
+    else if (b.dataset.all){ S().rows.forEach(r => { r.scope = b.dataset.all; r.categoryId = categoryFor(S().stmt.lines[r.i], r.scope); }); drawReviewList(); }
+    else if (b.dataset.pick){ S().rows.forEach(r => { r.selected = b.dataset.pick === 'all'; }); drawReviewList(); drawReviewFoot(); }
+  };
+  root.onchange = (e) => {
+    const t = e.target; if (!S()) return; const row = t.closest('.imp-row'); if (!row) return; const r = S().rows[Number(row.dataset.i)];
+    if (t.matches('[data-sel]')){ r.selected = t.checked; row.classList.toggle('off', !r.selected); drawReviewFoot(); }
+    else if (t.matches('[data-cat]')) r.categoryId = t.value;
+  };
+}
+function drawReviewHead(){
+  const { stmt: s, card } = stmtState, ok = s.diff !== null && Math.abs(s.diff) < 0.5;
+  $('impHead').innerHTML = `<div class="imp-card"><b>${esc(card ? card.name : s.cardName + (s.last4 ? ' ·' + s.last4 : ''))}</b>
+    <div class="muted" style="font-size:13px">Cierre ${fmtDM(s.closeDate)} · Vence el ${fmtDM(s.dueDate)}${card ? '' : ' · Se agrega a tus tarjetas'}</div></div>
+    ${s.diff === null ? '' : ok ? `<div class="hint ok">✓ La suma coincide con el saldo del resumen (${money2(s.balance)}).</div>`
+      : `<div class="hint">La suma (${money2(s.sum)}) no coincide con el saldo del resumen (${money2(s.balance)}): diferencia de ${money2(s.diff)}. Puede incluir saldo anterior, intereses o consumos en dólares.</div>`}
+    ${s.usdLines.length ? `<div class="hint">Hay ${s.usdLines.length} consumo(s) en dólares que no se importan.</div>` : ''}
+    <div class="imp-bulk"><span class="muted" style="font-size:13px">Asignar todo a:</span><div class="seg2 mini"><button type="button" class="fam" data-all="family">Familiar</button><button type="button" class="per" data-all="personal">Personal</button></div>
+      <button type="button" class="btn line sm" data-pick="all">Todos</button><button type="button" class="btn line sm" data-pick="none">Ninguno</button></div>`;
+}
+function drawReviewList(){
+  const { stmt, rows } = stmtState;
+  $('impList').innerHTML = rows.map(r => {
+    const l = stmt.lines[r.i], opts = visibleCats(r.scope).map(c => `<option value="${esc(c.id)}"${c.id === r.categoryId ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+    const extra = [fmtDM(l.date), l.cuota ? 'cuota ' + l.cuota.k + '/' + l.cuota.n : '', l.bonif ? 'con bonificación de ' + money2(l.bonif) : '', l.kind === 'fee' ? 'cargo del resumen' : ''].filter(Boolean).join(' · ');
+    return `<div class="imp-row${r.selected ? '' : ' off'}" data-i="${r.i}"><label class="imp-head"><input type="checkbox" data-sel${r.selected ? ' checked' : ''}>
+      <span class="imp-main"><b>${esc(l.name)}</b><span class="muted">${esc(extra)}</span></span><b class="num">${money2(l.amount)}</b></label>
+      ${r.dup ? `<div class="imp-dup"><span class="pill warn">${esc(r.dup)}</span></div>` : ''}
+      <div class="imp-ctl"><div class="seg2 mini"><button type="button" class="fam" data-sc="family" aria-pressed="${r.scope === 'family'}">Familiar</button><button type="button" class="per" data-sc="personal" aria-pressed="${r.scope === 'personal'}">Personal</button></div><select data-cat aria-label="Categoría">${opts}</select></div></div>`;
+  }).join('');
+}
+function drawReviewFoot(){
+  const { stmt, rows } = stmtState, sel = rows.filter(r => r.selected), total = sel.reduce((a, r) => a + stmt.lines[r.i].amount, 0);
+  $('impFoot').innerHTML = `<div class="imp-sum"><span class="muted">${sel.length} de ${rows.length} seleccionados</span><b class="num">${money2(total)}</b></div>
+    <div class="row"><button class="btn pink" data-act="importGo"${sel.length ? '' : ' disabled'}>Importar ${sel.length} consumo${sel.length === 1 ? '' : 's'}</button><button class="btn line" data-act="sheetClose">Cancelar</button></div>`;
+}
+function importGo(){
+  const st = stmtState; if (!st) return; const { stmt, rows } = st, sel = rows.filter(r => r.selected);
+  if (!sel.length){ toast('Elegí al menos un consumo.'); return; }
+  let card = st.card;
+  if (!card){ card = { id:'k_' + uid().slice(0,6), name: stmt.cardName + (stmt.last4 ? ' ·' + stmt.last4 : ''), closeDay: Number(stmt.closeDate.slice(8,10)), dueDay: Number(stmt.dueDate.slice(8,10)), last4: stmt.last4 || '' }; data.cards.push(card); }
+  else if (stmt.last4 && !card.last4) card.last4 = stmt.last4;
+  sel.forEach(r => { const l = stmt.lines[r.i];
+    data.transactions.push({ id: uid(), type:'expense', date: l.date, scope: r.scope, categoryId: r.categoryId, concept: l.name, payment:'Tarjeta de crédito', amount: l.amount, hasReceipt:false,
+      cardId: card.id, installments: 1, fixedDue: stmt.dueDate, fixedClose: stmt.closeDate, cuota: l.cuota || null, src: srcOf(stmt, l) }); });
+  data.lastCardId = card.id; data.selectedPeriod = stmt.dueDate.slice(0,7); stmtState = null; closeSheet(); ui.animateGauge = true; saveAndRender();
+  toast(sel.length + ' consumo' + (sel.length === 1 ? '' : 's') + ' importado' + (sel.length === 1 ? '' : 's') + ' · vencen el ' + fmtDM(stmt.dueDate));
+}
+
 /* ---------- Acciones (clics) ---------- */
 const actions = {
   scope(el){ data.scopeFilter = el.dataset.v; ui.animateGauge = true; ui.cat = ''; saveAndRender(); },
   view(el){ setView(el.dataset.v); },
   prevMonth(){ data.selectedPeriod = shiftPeriod(getPeriod(),-1); ui.animateGauge = true; saveAndRender(); },
   nextMonth(){ data.selectedPeriod = shiftPeriod(getPeriod(),1); ui.animateGauge = true; saveAndRender(); },
-  settings: openSettings, cards(){ openCards(); }, cardEdit(el){ openCards(el.dataset.id); }, cardDel(el){ deleteCard(el.dataset.id); }, newTx: openNewTx, manualTx(){ openTxForm({}); },
+  settings: openSettings, importPdf: openImportStart, pickPdf, importGo, cards(){ openCards(); }, cardEdit(el){ openCards(el.dataset.id); }, cardDel(el){ deleteCard(el.dataset.id); }, newTx: openNewTx, manualTx(){ openTxForm({}); },
   scanCam(){ pickImage(true); }, scanPick(){ pickImage(false); },
   skipScan(){ scanToken++; openTxForm({ receipt: pendingThumb }); },
   sheetClose: closeSheet, editBudgets: openBudgetSheet, categories: openCategories, viewReceipt(el){ openReceipt(el.dataset.id); },
